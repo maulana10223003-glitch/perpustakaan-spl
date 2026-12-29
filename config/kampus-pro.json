@@ -1,0 +1,18 @@
+{
+  "product": "Kampus Pro",
+  "environment": "kampus-pro",
+  "features": {
+    "autentikasi": true,
+    "anggota": true,
+    "katalog": true,
+    "peminjaman": true,
+    "pengembalian": true,
+    "denda": true,
+    "perpanjangan": true,
+    "reservasi": true,
+    "riwayatPeminjaman": true,
+    "notifikasiInApp": true,
+    "notifikasiEmail": true,
+    "laporan": true
+  }
+}

@@ -1,0 +1,245 @@
+// Model domain berasal dari Tugas 1 (15 entitas) dengan penyesuaian implementasi:
+// - Generalisasi Anggota <- Mahasiswa / Dosen direpresentasikan sebagai satu tabel
+//   Anggota + enum KategoriAnggota + identitas (NIM/NIDN).
+// - Kelas teknis User (login web) dan Notifikasi (fitur variabel) ditambahkan
+//   untuk kebutuhan Tugas 2; perubahan ini dicatat di SRS bagian Model domain.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------- Inti domain ----------------
+
+model Perpustakaan {
+  id            Int          @id @default(autoincrement())
+  nama          String
+  alamat        String?
+  pustakawan    Pustakawan[]
+  buku          Buku[]
+  aturanPinjam  AturanPeminjaman[]
+}
+
+model Pustakawan {
+  id              Int            @id @default(autoincrement())
+  nama            String
+  nip             String         @unique
+  perpustakaanId  Int
+  perpustakaan    Perpustakaan   @relation(fields: [perpustakaanId], references: [id])
+  user            User?
+  peminjamanDilayani Peminjaman[] @relation("PustakawanPeminjaman")
+  pengembalianDiterima Pengembalian[] @relation("PustakawanPengembalian")
+}
+
+model Anggota {
+  id             Int            @id @default(autoincrement())
+  nama           String
+  kategori       KategoriAnggota
+  identitas      String         @unique // NIM untuk Mahasiswa, NIDN untuk Dosen
+  email          String?        @unique
+  status         StatusAnggota  @default(AKTIF)
+  aturanPeminjamanId Int
+  aturanPeminjaman   AturanPeminjaman @relation(fields: [aturanPeminjamanId], references: [id])
+  user           User?
+  peminjaman     Peminjaman[]
+  reservasi      Reservasi[]
+  notifikasi     Notifikasi[]
+}
+
+model AturanPeminjaman {
+  id                 Int        @id @default(autoincrement())
+  kategori           KategoriAnggota
+  maxBuku            Int
+  lamaPinjamHari     Int
+  maxPerpanjangan    Int
+  tarifDendaPerHari  Int        // bilangan bulat rupiah
+  perpustakaanId     Int
+  perpustakaan       Perpustakaan @relation(fields: [perpustakaanId], references: [id])
+  anggota            Anggota[]
+  denda              Denda[]    @relation("DendaAturan")
+}
+
+model Buku {
+  id            Int          @id @default(autoincrement())
+  isbn          String       @unique
+  judul         String
+  penerbit      String?
+  tahun         Int?
+  perpustakaanId Int
+  perpustakaan  Perpustakaan @relation(fields: [perpustakaanId], references: [id])
+  pengarang     Pengarang[]
+  eksemplar     Eksemplar[]
+  reservasi     Reservasi[]
+}
+
+model Pengarang {
+  id     Int    @id @default(autoincrement())
+  nama   String
+  buku   Buku[]
+}
+
+model Eksemplar {
+  id            String   @id @default(cuid()) // kode eksemplar, mis. EKS-001
+  bukuId        Int
+  buku          Buku     @relation(fields: [bukuId], references: [id])
+  lokasiRak     String?
+  kondisi       KondisiEksemplar @default(BAIK)
+  status        StatusEksemplar  @default(TERSEDIA)
+  itemPeminjaman ItemPeminjaman[]
+}
+
+model Peminjaman {
+  id             Int              @id @default(autoincrement())
+  anggotaId      Int
+  anggota        Anggota          @relation(fields: [anggotaId], references: [id])
+  pustakawanId   Int
+  pustakawan     Pustakawan       @relation("PustakawanPeminjaman", fields: [pustakawanId], references: [id])
+  tanggalPinjam  DateTime         @default(now())
+  itemPeminjaman ItemPeminjaman[]
+}
+
+model ItemPeminjaman {
+  id             Int              @id @default(autoincrement())
+  peminjamanId   Int
+  peminjaman     Peminjaman       @relation(fields: [peminjamanId], references: [id], onDelete: Cascade)
+  eksemplarId    String
+  eksemplar      Eksemplar        @relation(fields: [eksemplarId], references: [id])
+  jatuhTempo     DateTime
+  status         StatusItemPeminjaman @default(DIPINJAM)
+  perpanjangan   Perpanjangan[]
+  pengembalian   Pengembalian?
+  denda          Denda?
+}
+
+model Perpanjangan {
+  id               Int             @id @default(autoincrement())
+  itemPeminjamanId Int
+  itemPeminjaman   ItemPeminjaman  @relation(fields: [itemPeminjamanId], references: [id], onDelete: Cascade)
+  tanggalPerpanjangan DateTime      @default(now())
+  jatuhTempoBaru   DateTime
+}
+
+model Pengembalian {
+  id               Int             @id @default(autoincrement())
+  itemPeminjamanId Int             @unique
+  itemPeminjaman   ItemPeminjaman  @relation(fields: [itemPeminjamanId], references: [id])
+  pustakawanId     Int
+  pustakawan       Pustakawan      @relation("PustakawanPengembalian", fields: [pustakawanId], references: [id])
+  tanggalKembali   DateTime        @default(now())
+  kondisi          KondisiEksemplar
+  keterlambatanHari Int            @default(0)
+}
+
+model Denda {
+  id               Int             @id @default(autoincrement())
+  itemPeminjamanId Int             @unique
+  itemPeminjaman   ItemPeminjaman  @relation(fields: [itemPeminjamanId], references: [id])
+  aturanPeminjamanId Int
+  aturanPeminjaman   AturanPeminjaman @relation("DendaAturan", fields: [aturanPeminjamanId], references: [id])
+  jenis            JenisDenda
+  nominal          Int             // bilangan bulat rupiah
+  status           StatusDenda     @default(BELUM_LUNAS)
+  tanggalDicatat   DateTime        @default(now())
+}
+
+model Reservasi {
+  id            Int       @id @default(autoincrement())
+  anggotaId     Int
+  anggota       Anggota   @relation(fields: [anggotaId], references: [id])
+  bukuId        Int
+  buku          Buku      @relation(fields: [bukuId], references: [id])
+  tanggalAjuan  DateTime  @default(now())
+  status        StatusReservasi @default(MENUNGGU)
+}
+
+// ---------------- Kelas teknis untuk Tugas 2 (bukan entitas domain Tugas 1) ----------------
+
+model User {
+  id           Int          @id @default(autoincrement())
+  email        String       @unique
+  passwordHash String
+  role         Role
+  anggotaId    Int?         @unique
+  anggota      Anggota?     @relation(fields: [anggotaId], references: [id])
+  pustakawanId Int?         @unique
+  pustakawan   Pustakawan?  @relation(fields: [pustakawanId], references: [id])
+  createdAt    DateTime     @default(now())
+}
+
+model Notifikasi {
+  id           Int              @id @default(autoincrement())
+  anggotaId    Int
+  anggota      Anggota          @relation(fields: [anggotaId], references: [id])
+  kanal        KanalNotifikasi
+  pesan        String
+  sudahDibaca  Boolean          @default(false)
+  createdAt    DateTime         @default(now())
+}
+
+// ---------------- Enumerasi ----------------
+
+enum KategoriAnggota {
+  MAHASISWA
+  DOSEN
+}
+
+enum StatusAnggota {
+  AKTIF
+  NONAKTIF
+  BLOKIR
+}
+
+enum StatusEksemplar {
+  TERSEDIA
+  DIPINJAM
+  DIPESAN
+  RUSAK
+  HILANG
+}
+
+enum KondisiEksemplar {
+  BAIK
+  RUSAK_RINGAN
+  RUSAK_BERAT
+}
+
+enum StatusItemPeminjaman {
+  DIPINJAM
+  DIPERPANJANG
+  KEMBALI
+  HILANG
+}
+
+enum JenisDenda {
+  KETERLAMBATAN
+  KEHILANGAN
+  KERUSAKAN
+}
+
+enum StatusDenda {
+  BELUM_LUNAS
+  LUNAS
+}
+
+enum StatusReservasi {
+  MENUNGGU
+  SIAP_DIAMBIL
+  DIBATALKAN
+  SELESAI
+}
+
+enum KanalNotifikasi {
+  IN_APP
+  EMAIL
+}
+
+enum Role {
+  ADMIN
+  PUSTAKAWAN
+  MAHASISWA
+  DOSEN
+}
