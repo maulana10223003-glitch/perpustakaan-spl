@@ -3,14 +3,15 @@
   "environment": "kampus-lite",
   "features": {
     "autentikasi": true,
-    "anggota": true,
-    "katalog": true,
+    "manajemenAnggota": true,
+    "katalogBukuEksemplar": true,
     "peminjaman": true,
     "pengembalian": true,
-    "denda": true,
+    "pengelolaanDenda": true,
     "perpanjangan": false,
     "reservasi": false,
     "riwayatPeminjaman": false,
+    "notifikasi": false,
     "notifikasiInApp": false,
     "notifikasiEmail": false,
     "laporan": false

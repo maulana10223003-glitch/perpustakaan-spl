@@ -8,22 +8,33 @@ import {
   withFeature,
   type ProductConfig,
 } from './config';
+import { ALL_FEATURES } from './features';
 
 const base: ProductConfig = loadProductConfig('kampus-lite');
 
-describe('FR-CFG-01: validasi konfigurasi produk', () => {
-  it('ketiga konfigurasi bawaan valid', () => {
+describe('FR-CFG-01: validasi konfigurasi produk (kontrak bersama §2.1–2.3)', () => {
+  it('seluruh konfigurasi memakai 13 kunci fitur', () => {
+    expect(ALL_FEATURES).toHaveLength(13);
     for (const env of ['kampus-lite', 'kampus-standar', 'kampus-pro']) {
-      expect(() => loadProductConfig(env)).not.toThrow();
+      const cfg = loadProductConfig(env);
+      expect(Object.keys(cfg.features).sort()).toEqual([...ALL_FEATURES].sort());
     }
   });
 
-  it('C1: reservasi tanpa notifikasi ditolak', () => {
+  it('ketiga konfigurasi bawaan valid', () => {
+    for (const env of ['kampus-lite', 'kampus-standar', 'kampus-pro']) {
+      expect(() => loadProductConfig(env)).not.toThrow();
+      expect(validateProductConfig(loadProductConfig(env))).toEqual([]);
+    }
+  });
+
+  it('C1: reservasi tanpa Notifikasi/kanal ditolak', () => {
     const cfg: ProductConfig = {
       ...base,
       features: {
         ...base.features,
         reservasi: true,
+        notifikasi: false,
         notifikasiInApp: false,
         notifikasiEmail: false,
       },
@@ -34,7 +45,7 @@ describe('FR-CFG-01: validasi konfigurasi produk', () => {
   it('C1: reservasi dengan NotifikasiInApp diterima', () => {
     const cfg: ProductConfig = {
       ...base,
-      features: { ...base.features, reservasi: true, notifikasiInApp: true },
+      features: { ...base.features, reservasi: true, notifikasi: true, notifikasiInApp: true },
     };
     expect(validateProductConfig(cfg)).toEqual([]);
   });
@@ -47,6 +58,22 @@ describe('FR-CFG-01: validasi konfigurasi produk', () => {
     expect(validateProductConfig(cfg).some((v) => v.startsWith('C2'))).toBe(true);
   });
 
+  it('konsistensi grup OR: notifikasi true tanpa kanal ditolak, sebaliknya juga ditolak', () => {
+    const tanpaKanal: ProductConfig = {
+      ...base,
+      features: { ...base.features, notifikasi: true },
+    };
+    expect(validateProductConfig(tanpaKanal).some((v) => v.startsWith('OR-NOTIFIKASI'))).toBe(true);
+
+    const kanalTanpaInduk: ProductConfig = {
+      ...base,
+      features: { ...base.features, notifikasiInApp: true },
+    };
+    expect(validateProductConfig(kanalTanpaInduk).some((v) => v.startsWith('OR-NOTIFIKASI'))).toBe(
+      true,
+    );
+  });
+
   it('fitur Inti tidak boleh dimatikan', () => {
     const cfg: ProductConfig = {
       ...base,
@@ -57,6 +84,17 @@ describe('FR-CFG-01: validasi konfigurasi produk', () => {
 
   it('konfigurasi tidak ditemukan melempar ConfigValidationError', () => {
     expect(() => loadProductConfig('tidak-ada')).toThrow(ConfigValidationError);
+  });
+
+  it('matrix kontrak: Standar aktifkan Reservasi, Pro aktifkan Laporan, email mati di semua produk', () => {
+    const standar = loadProductConfig('kampus-standar');
+    const pro = loadProductConfig('kampus-pro');
+    expect(standar.features.reservasi).toBe(true);
+    expect(standar.features.laporan).toBe(false);
+    expect(pro.features.laporan).toBe(true);
+    for (const cfg of [base, standar, pro]) {
+      expect(cfg.features.notifikasiEmail).toBe(false);
+    }
   });
 });
 
