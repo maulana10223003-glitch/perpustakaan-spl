@@ -28,7 +28,7 @@ async function ProductOverview() {
     <>
       <header className="mb-8 border-b border-slate-200 pb-6">
         <p className="text-sm font-medium uppercase tracking-wide text-sky-700">
-          Lini Produk Perpustakaan Perguruan Tinggi
+          KampusLib · SPL Peminjaman Buku Perpustakaan Universitas
         </p>
         <h1 className="mt-2 text-3xl font-bold">{config.product}</h1>
         <p className="mt-2 text-slate-600">

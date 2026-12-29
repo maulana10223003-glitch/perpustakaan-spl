@@ -5,6 +5,7 @@ import {
   ALL_FEATURES,
   CORE_FEATURES,
   CROSS_TREE_CONSTRAINTS,
+  FEATURE_GROUPS,
   FEATURE_LABELS,
   type FeatureKey,
 } from './features';
@@ -54,6 +55,17 @@ export function validateProductConfig(config: ProductConfig): string[] {
   for (const constraint of CROSS_TREE_CONSTRAINTS) {
     if (!constraint.check(config.features)) {
       violations.push(`${constraint.id}: ${constraint.rule} (${constraint.formula}).`);
+    }
+  }
+
+  // Konsistensi grup OR notifikasi (kontrak bersama §2.2 butir 4).
+  for (const group of FEATURE_GROUPS) {
+    const turunanAktif = group.children.some((child) => config.features[child]);
+    if (config.features[group.parent] !== turunanAktif) {
+      violations.push(
+        `${group.id}: "${FEATURE_LABELS[group.parent]}" harus bernilai true jika dan hanya jika ` +
+          `salah satu dari ${group.children.map((c) => FEATURE_LABELS[c]).join(' atau ')} bernilai true.`,
+      );
     }
   }
 

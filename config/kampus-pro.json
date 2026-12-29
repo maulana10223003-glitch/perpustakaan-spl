@@ -3,16 +3,17 @@
   "environment": "kampus-pro",
   "features": {
     "autentikasi": true,
-    "anggota": true,
-    "katalog": true,
+    "manajemenAnggota": true,
+    "katalogBukuEksemplar": true,
     "peminjaman": true,
     "pengembalian": true,
-    "denda": true,
+    "pengelolaanDenda": true,
     "perpanjangan": true,
     "reservasi": true,
     "riwayatPeminjaman": true,
+    "notifikasi": true,
     "notifikasiInApp": true,
-    "notifikasiEmail": true,
+    "notifikasiEmail": false,
     "laporan": true
   }
 }

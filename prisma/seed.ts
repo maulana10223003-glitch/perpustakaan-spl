@@ -17,6 +17,8 @@ async function main() {
   await prisma.eksemplar.deleteMany();
   await prisma.buku.deleteMany();
   await prisma.pengarang.deleteMany();
+  await prisma.mahasiswa.deleteMany();
+  await prisma.dosen.deleteMany();
   await prisma.anggota.deleteMany();
   await prisma.aturanPeminjaman.deleteMany();
   await prisma.pustakawan.deleteMany();
@@ -61,13 +63,14 @@ async function main() {
     },
   });
 
+  // NIM/NIDN demo sengaja fiktif agar tidak tercampur dengan identitas anggota tim.
   const anggotaMahasiswa = await prisma.anggota.create({
     data: {
       nama: 'Budi Mahasiswa',
       kategori: 'MAHASISWA',
-      identitas: '10223003',
       email: 'mahasiswa@demo.local',
       aturanPeminjamanId: aturanMahasiswa.id,
+      mahasiswa: { create: { nim: '10224001' } },
     },
   });
 
@@ -75,9 +78,9 @@ async function main() {
     data: {
       nama: 'Dr. Andi Dosen',
       kategori: 'DOSEN',
-      identitas: '0012345678',
       email: 'dosen@demo.local',
       aturanPeminjamanId: aturanDosen.id,
+      dosen: { create: { nidn: '0012345678' } },
     },
   });
 
@@ -85,8 +88,8 @@ async function main() {
     data: {
       nama: 'Sari Mahasiswa',
       kategori: 'MAHASISWA',
-      identitas: '10223058',
       aturanPeminjamanId: aturanMahasiswa.id,
+      mahasiswa: { create: { nim: '10224002' } },
     },
   });
 

@@ -1,8 +1,6 @@
-// Model domain berasal dari Tugas 1 (15 entitas) dengan penyesuaian implementasi:
-// - Generalisasi Anggota <- Mahasiswa / Dosen direpresentasikan sebagai satu tabel
-//   Anggota + enum KategoriAnggota + identitas (NIM/NIDN).
-// - Kelas teknis User (login web) dan Notifikasi (fitur variabel) ditambahkan
-//   untuk kebutuhan Tugas 2; perubahan ini dicatat di SRS bagian Model domain.
+// Model domain mengikuti Tugas 1 (15 entitas, termasuk generalisasi
+// Anggota <- Mahasiswa / Dosen) + Notifikasi = 16 kelas pada diagram SRS.
+// User adalah tabel teknis autentikasi web (di luar diagram_domain).
 
 generator client {
   provider = "prisma-client-js"
@@ -36,18 +34,35 @@ model Pustakawan {
 }
 
 model Anggota {
-  id             Int            @id @default(autoincrement())
-  nama           String
-  kategori       KategoriAnggota
-  identitas      String         @unique // NIM untuk Mahasiswa, NIDN untuk Dosen
-  email          String?        @unique
-  status         StatusAnggota  @default(AKTIF)
+  id                 Int              @id @default(autoincrement())
+  nama               String
+  kategori           KategoriAnggota
+  email              String?          @unique
+  status             StatusAnggota    @default(AKTIF)
   aturanPeminjamanId Int
   aturanPeminjaman   AturanPeminjaman @relation(fields: [aturanPeminjamanId], references: [id])
-  user           User?
-  peminjaman     Peminjaman[]
-  reservasi      Reservasi[]
-  notifikasi     Notifikasi[]
+  mahasiswa          Mahasiswa?
+  dosen              Dosen?
+  user               User?
+  peminjaman         Peminjaman[]
+  reservasi          Reservasi[]
+  notifikasi         Notifikasi[]
+}
+
+/// Subkelas Anggota untuk mahasiswa (identitas = NIM).
+model Mahasiswa {
+  id        Int     @id @default(autoincrement())
+  anggotaId Int     @unique
+  anggota   Anggota @relation(fields: [anggotaId], references: [id], onDelete: Cascade)
+  nim       String  @unique
+}
+
+/// Subkelas Anggota untuk dosen (identitas = NIDN).
+model Dosen {
+  id        Int     @id @default(autoincrement())
+  anggotaId Int     @unique
+  anggota   Anggota @relation(fields: [anggotaId], references: [id], onDelete: Cascade)
+  nidn      String  @unique
 }
 
 model AturanPeminjaman {
@@ -238,7 +253,6 @@ enum KanalNotifikasi {
 }
 
 enum Role {
-  ADMIN
   PUSTAKAWAN
   MAHASISWA
   DOSEN

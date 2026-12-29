@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'LibLine — Sistem Perpustakaan Perguruan Tinggi',
+  title: 'KampusLib — SPL Peminjaman Buku Perpustakaan Universitas',
   description: 'Lini produk perangkat lunak perpustakaan dengan konfigurasi fitur.',
 };
 
