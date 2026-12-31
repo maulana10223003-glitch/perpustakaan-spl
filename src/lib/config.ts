@@ -149,6 +149,12 @@ export function withFeature<F extends (...args: never[]) => Promise<Response>>(
 ): F {
   return (async (...args: Parameters<F>) => {
     try {
+      // Wajib dinamis: keputusan fitur bergantung pada PRODUCT_CONFIG runtime.
+      // Tanpa ini, route bisa diprerender sebagai 404/200 saat build.
+      if (process.env.NEXT_RUNTIME) {
+        const { connection } = await import('next/server');
+        await connection();
+      }
       requireFeature(feature);
       return await handler(...args);
     } catch (error) {
