@@ -10,7 +10,7 @@ export const GET = withApi(async (request: NextRequest) => {
   const status = url.searchParams.get('status');
 
   const where = {
-    ...(status === 'BELUM_LUNAS' || status === 'LUNAS' ? { status } : {}),
+    ...(status === 'BELUM_LUNAS' || status === 'LUNAS' ? { status: status as 'BELUM_LUNAS' | 'LUNAS' } : {}),
     ...(user.role === 'PUSTAKAWAN'
       ? {}
       : { itemPeminjaman: { peminjaman: { anggotaId: user.anggotaId ?? -1 } } }),
