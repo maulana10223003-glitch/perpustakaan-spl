@@ -12,7 +12,7 @@ const updateEksemplarSchema = z
   .refine((d) => Object.keys(d).length > 0, { message: 'Minimal satu field harus diubah.' });
 
 // FR-KTG-02: ubah lokasi/kondisi/status eksemplar (pustakawan).
-export const PUT = withApi(async (request: NextRequest, ctx: RouteContext<'/api/eksemplar/[id]'>) => {
+export const PUT = withApi(async (request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
   await requireRole(['PUSTAKAWAN']);
   const { id } = await ctx.params;
   const body = updateEksemplarSchema.parse(await parseJson(request));

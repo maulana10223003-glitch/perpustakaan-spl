@@ -58,7 +58,7 @@ function serialize(b: any) {
 }
 
 // FR-KTG-03: detail buku.
-export const GET = withApi(async (_request: NextRequest, ctx: RouteContext<'/api/buku/[id]'>) => {
+export const GET = withApi(async (_request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
   await requireAuth();
   const { id } = await ctx.params;
   const buku = await prisma.buku.findUnique({ where: { id: parseId(id) }, select: bukuSelect });
@@ -67,7 +67,7 @@ export const GET = withApi(async (_request: NextRequest, ctx: RouteContext<'/api
 });
 
 // FR-KTG-01: ubah buku/pengarang (pustakawan).
-export const PUT = withApi(async (request: NextRequest, ctx: RouteContext<'/api/buku/[id]'>) => {
+export const PUT = withApi(async (request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
   await requireRole(['PUSTAKAWAN']);
   const { id: rawId } = await ctx.params;
   const id = parseId(rawId);

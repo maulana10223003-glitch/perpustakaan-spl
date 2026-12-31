@@ -51,7 +51,7 @@ function parseId(raw: string) {
 }
 
 // FR-AGT-03: detail anggota.
-export const GET = withApi(async (_request: NextRequest, ctx: RouteContext<'/api/anggota/[id]'>) => {
+export const GET = withApi(async (_request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
   await requireRole(['PUSTAKAWAN']);
   const { id: rawId } = await ctx.params;
   const id = parseId(rawId);
@@ -98,7 +98,7 @@ export const GET = withApi(async (_request: NextRequest, ctx: RouteContext<'/api
 });
 
 // FR-AGT-02: ubah data/status anggota.
-export const PUT = withApi(async (request: NextRequest, ctx: RouteContext<'/api/anggota/[id]'>) => {
+export const PUT = withApi(async (request: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
   await requireRole(['PUSTAKAWAN']);
   const { id: rawId } = await ctx.params;
   const id = parseId(rawId);
