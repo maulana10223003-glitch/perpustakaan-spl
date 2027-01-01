@@ -1,4 +1,8 @@
 import { requireSession } from '@/lib/auth-guard';
+
+// Halaman butuh sesi login -> render saat request (Next.js 16 Cache Components).
+export const instant = false;
+
 import { KatalogClient } from './katalog-client';
 
 export default async function KatalogPage() {

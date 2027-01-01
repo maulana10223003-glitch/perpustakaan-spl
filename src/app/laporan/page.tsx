@@ -1,4 +1,8 @@
 import { requireRole } from '@/lib/auth-guard';
+
+// Halaman butuh sesi login -> render saat request (Next.js 16 Cache Components).
+export const instant = false;
+
 import { loadProductConfig } from '@/lib/config';
 import { LaporanClient } from './laporan-client';
 

@@ -1,4 +1,8 @@
 import { getServerSession } from 'next-auth';
+
+// Halaman butuh sesi login -> render saat request (Next.js 16 Cache Components).
+export const instant = false;
+
 import { redirect } from 'next/navigation';
 import { authOptions } from '@/lib/auth';
 import { loadProductConfig } from '@/lib/config';
