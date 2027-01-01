@@ -1,4 +1,8 @@
 import Link from "next/link";
+
+// Halaman butuh sesi login -> render saat request (Next.js 16 Cache Components).
+export const instant = false;
+
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
