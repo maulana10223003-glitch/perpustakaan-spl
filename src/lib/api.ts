@@ -1,5 +1,6 @@
 import { Prisma, type Role } from '@prisma/client';
 import { getServerSession, type Session } from 'next-auth';
+import { connection } from 'next/server';
 import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import { authOptions } from './auth';
@@ -131,9 +132,14 @@ export function withApi<T extends unknown[]>(
   handler: (...args: T) => Promise<Response>,
 ): (...args: T) => Promise<Response> {
   return async (...args: T) => {
+    // Paksa route tetap dinamis (Next.js 16 cacheComponents: hindari prerender route API).
+    await connection();
     try {
       return await handler(...args);
     } catch (error) {
+      // Jangan bungkus rejection internal prerender Next.js.
+      const digest = (error as any)?.digest;
+      if (typeof digest === 'string' && digest.includes('HANGING_PROMISE_REJECTION')) throw error;
       return handleApiError(error);
     }
   };
