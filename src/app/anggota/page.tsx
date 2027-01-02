@@ -1,38 +1,83 @@
-﻿import { requireRole } from '@/lib/auth-guard';
+﻿import { Suspense } from 'react';
+import { connection } from 'next/server';
+import { requireRole } from '@/lib/auth-guard';
+import { loadProductConfig } from '@/lib/config';
+import { prisma } from '@/lib/prisma';
+import { FeatureDisabledCard } from '@/components/ui';
+import { AnggotaClient } from './anggota-client';
+import type { AnggotaDto, AturanDto, Kategori } from '@/types/domain';
 
-// Halaman butuh sesi login -> render saat request (Next.js 16 Cache Components).
 export const instant = false;
 
-import { prisma } from '@/lib/prisma';
-import { AnggotaClient } from './anggota-client';
-
-export default async function AnggotaPage() {
-  await requireRole(['PUSTAKAWAN']);
-
-  const aturan = await prisma.aturanPeminjaman.findMany({
-    orderBy: { id: 'asc' },
-    select: {
-      id: true,
-      kategori: true,
-      maxBuku: true,
-      lamaPinjamHari: true,
-      maxPerpanjangan: true,
-      tarifDendaPerHari: true,
-    },
-  });
-
+export default function AnggotaPage() {
   return (
-    <main className="px-6 py-8">
-      <div className="mx-auto max-w-6xl">
-        <div className="mb-6">
-          <p className="text-sm font-medium uppercase tracking-wide text-sky-700">Inti</p>
-          <h1 className="mt-2 text-2xl font-bold text-slate-900">Manajemen Anggota</h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Daftar, tambah, ubah data, dan ubah status keanggotaan mahasiswa/dosen (FR-AGT-01 s.d. FR-AGT-03).
-          </p>
-        </div>
-        <AnggotaClient aturan={aturan} />
-      </div>
-    </main>
+    <Suspense fallback={<div className="min-h-[60vh]" />}>
+      <AnggotaPageContent />
+    </Suspense>
   );
+}
+
+async function AnggotaPageContent() {
+  await requireRole(['PUSTAKAWAN']);
+  await connection();
+  const config = loadProductConfig();
+
+  if (!config.features.manajemenAnggota) {
+    return <FeatureDisabledCard featureName="Manajemen Anggota" />;
+  }
+
+  const [aturan, anggotaRows, activeItems] = await Promise.all([
+    prisma.aturanPeminjaman.findMany({
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        kategori: true,
+        maxBuku: true,
+        lamaPinjamHari: true,
+        maxPerpanjangan: true,
+        tarifDendaPerHari: true,
+      },
+    }),
+    prisma.anggota.findMany({
+      orderBy: [{ nama: 'asc' }, { id: 'asc' }],
+      include: {
+        aturanPeminjaman: {
+          select: {
+            id: true,
+            kategori: true,
+            maxBuku: true,
+            lamaPinjamHari: true,
+            maxPerpanjangan: true,
+            tarifDendaPerHari: true,
+          },
+        },
+        mahasiswa: { select: { nim: true } },
+        dosen: { select: { nidn: true } },
+      },
+    }),
+    prisma.itemPeminjaman.findMany({
+      where: { status: { in: ['DIPINJAM', 'DIPERPANJANG'] } },
+      select: { peminjaman: { select: { anggotaId: true } } },
+    }),
+  ]);
+
+  const activeCountMap = new Map<number, number>();
+  for (const it of activeItems) {
+    const id = it.peminjaman.anggotaId;
+    activeCountMap.set(id, (activeCountMap.get(id) ?? 0) + 1);
+  }
+
+  const initialData: AnggotaDto[] = anggotaRows.map((a) => ({
+    id: a.id,
+    nama: a.nama,
+    kategori: a.kategori as Kategori,
+    email: a.email,
+    status: a.status,
+    identitas: a.mahasiswa?.nim ?? a.dosen?.nidn ?? null,
+    aturanPeminjamanId: a.aturanPeminjamanId,
+    aturanPeminjaman: a.aturanPeminjaman as AturanDto,
+    jumlahPinjamanAktif: activeCountMap.get(a.id) ?? 0,
+  }));
+
+  return <AnggotaClient aturan={aturan as AturanDto[]} initialData={initialData} />;
 }

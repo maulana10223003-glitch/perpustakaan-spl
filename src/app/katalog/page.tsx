@@ -1,28 +1,71 @@
+import { Suspense } from 'react';
+import { connection } from 'next/server';
 import { requireSession } from '@/lib/auth-guard';
+import { loadProductConfig } from '@/lib/config';
+import { prisma } from '@/lib/prisma';
+import { FeatureDisabledCard } from '@/components/ui';
+import { KatalogClient } from './katalog-client';
+import type { BukuDto } from '@/types/domain';
 
-// Halaman butuh sesi login -> render saat request (Next.js 16 Cache Components).
 export const instant = false;
 
-import { KatalogClient } from './katalog-client';
+export default function KatalogPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return (
+    <Suspense fallback={<div className="min-h-[60vh]" />}>
+      <KatalogPageContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
 
-export default async function KatalogPage() {
+async function KatalogPageContent({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await requireSession();
-  const canManage = session.user.role === 'PUSTAKAWAN';
+  await connection();
+  const sp = await searchParams;
+  const rawQ = sp.q;
+  const initialQuery = Array.isArray(rawQ) ? (rawQ[0] ?? '') : (rawQ ?? '');
+
+  const config = loadProductConfig();
+  if (!config.features.katalogBukuEksemplar) {
+    return <FeatureDisabledCard featureName="Katalog Buku & Eksemplar" />;
+  }
+
+  const bukuRows = await prisma.buku.findMany({
+    orderBy: [{ judul: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      isbn: true,
+      judul: true,
+      penerbit: true,
+      tahun: true,
+      pengarang: { select: { id: true, nama: true }, orderBy: { nama: 'asc' } },
+      eksemplar: { select: { status: true } },
+    },
+  });
+
+  const initialData: BukuDto[] = bukuRows.map((b) => ({
+    id: b.id,
+    isbn: b.isbn,
+    judul: b.judul,
+    penerbit: b.penerbit,
+    tahun: b.tahun,
+    pengarang: b.pengarang,
+    jumlahEksemplar: b.eksemplar.length,
+    jumlahTersedia: b.eksemplar.filter((e) => e.status === 'TERSEDIA').length,
+  }));
 
   return (
-    <main className="px-6 py-8">
-      <div className="mx-auto max-w-6xl">
-        <div className="mb-6">
-          <p className="text-sm font-medium uppercase tracking-wide text-sky-700">Inti</p>
-          <h1 className="mt-2 text-2xl font-bold text-slate-900">Katalog Buku</h1>
-          <p className="mt-2 text-sm text-slate-600">
-            {canManage
-              ? 'Cari, tambah, dan kelola data buku/eksemplar (FR-KTG-01 s.d. FR-KTG-03).'
-              : 'Cari dan lihat ketersediaan buku perpustakaan (FR-KTG-03).'}
-          </p>
-        </div>
-        <KatalogClient canManage={canManage} />
-      </div>
-    </main>
+    <KatalogClient
+      initialData={initialData}
+      canManage={session.user.role === 'PUSTAKAWAN'}
+      initialQuery={initialQuery}
+    />
   );
 }

@@ -1,36 +1,99 @@
+import { Suspense } from 'react';
+import { connection } from 'next/server';
 import { requireRole } from '@/lib/auth-guard';
-
-// Halaman butuh sesi login -> render saat request (Next.js 16 Cache Components).
-export const instant = false;
-
 import { loadProductConfig } from '@/lib/config';
+import { prisma } from '@/lib/prisma';
+import { todayYmd } from '@/lib/format';
+import { FeatureDisabledCard } from '@/components/ui';
+import type { ItemRowDto, Kategori } from '@/types/domain';
 import { LaporanClient } from './laporan-client';
 
-export default async function LaporanPage() {
-  await requireRole(['PUSTAKAWAN']);
+export const instant = false;
 
+export default function LaporanPage() {
+  return (
+    <Suspense fallback={<div className="min-h-[60vh]" />}>
+      <LaporanPageContent />
+    </Suspense>
+  );
+}
+
+async function LaporanPageContent() {
+  await requireRole(['PUSTAKAWAN']);
+  await connection();
   const config = loadProductConfig();
+
   if (!config.features.laporan) {
-    return (
-      <main className="px-6 py-8">
-        <div className="mx-auto max-w-4xl rounded-xl border border-amber-200 bg-amber-50 p-6 text-amber-900">
-          <h1 className="text-lg font-semibold">Fitur Laporan tidak aktif</h1>
-          <p className="mt-2 text-sm">Fitur ini tidak tersedia pada konfigurasi produk ini.</p>
-        </div>
-      </main>
-    );
+    return <FeatureDisabledCard featureName="Laporan Peminjaman" />;
+  }
+
+  const [peminjamanList, minPinjam] = await Promise.all([
+    prisma.peminjaman.findMany({
+      take: 200,
+      orderBy: [{ tanggalPinjam: 'desc' }, { id: 'desc' }],
+      include: {
+        anggota: {
+          select: {
+            id: true,
+            nama: true,
+            kategori: true,
+            mahasiswa: { select: { nim: true } },
+            dosen: { select: { nidn: true } },
+          },
+        },
+        itemPeminjaman: {
+          orderBy: { id: 'asc' },
+          include: {
+            eksemplar: { select: { id: true, buku: { select: { id: true, judul: true, isbn: true } } } },
+            pengembalian: {
+              select: { id: true, tanggalKembali: true, keterlambatanHari: true },
+            },
+            denda: { select: { id: true, nominal: true, status: true } },
+          },
+        },
+      },
+    }),
+    prisma.peminjaman.aggregate({ _min: { tanggalPinjam: true } }),
+  ]);
+
+  const defaultDari = minPinjam._min.tanggalPinjam
+    ? minPinjam._min.tanggalPinjam.toISOString().slice(0, 10)
+    : todayYmd();
+  const defaultSampai = todayYmd();
+
+  const initialRows: ItemRowDto[] = [];
+  for (const p of peminjamanList) {
+    const identitas = p.anggota.mahasiswa?.nim ?? p.anggota.dosen?.nidn ?? '-';
+    for (const it of p.itemPeminjaman) {
+      initialRows.push({
+        itemId: it.id,
+        peminjamanId: p.id,
+        anggotaId: p.anggota.id,
+        namaAnggota: p.anggota.nama,
+        kategori: p.anggota.kategori as Kategori,
+        identitas,
+        kodeEksemplar: it.eksemplarId,
+        bukuId: it.eksemplar.buku.id,
+        judulBuku: it.eksemplar.buku.judul,
+        isbn: it.eksemplar.buku.isbn,
+        tanggalPinjam: p.tanggalPinjam.toISOString(),
+        jatuhTempo: it.jatuhTempo.toISOString(),
+        tanggalKembali: it.pengembalian ? it.pengembalian.tanggalKembali.toISOString() : null,
+        kondisi: null,
+        keterlambatanHari: it.pengembalian?.keterlambatanHari ?? 0,
+        dendaId: it.denda?.id ?? null,
+        dendaNominal: it.denda?.nominal ?? 0,
+        dendaStatus: it.denda?.status ?? null,
+        status: it.status,
+      });
+    }
   }
 
   return (
-    <main className="px-6 py-8">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-6">
-          <p className="text-sm font-medium uppercase tracking-wide text-sky-700">Variabel</p>
-          <h1 className="mt-2 text-2xl font-bold text-slate-900">Laporan</h1>
-          <p className="mt-2 text-sm text-slate-600">Rekap peminjaman, pengembalian, dan denda berdasarkan rentang tanggal (FR-LPR-01).</p>
-        </div>
-        <LaporanClient />
-      </div>
-    </main>
+    <LaporanClient
+      initialRows={initialRows}
+      initialDari={defaultDari}
+      initialSampai={defaultSampai}
+    />
   );
 }

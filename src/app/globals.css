@@ -1,1 +1,203 @@
 @import "tailwindcss";
+
+@layer base {
+  body {
+    background-color: #f7fbfe;
+    color: #0f172a;
+    font-family: Arial, Helvetica, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+}
+
+@layer components {
+  .card {
+    border-radius: 1rem;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  }
+
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.625rem;
+    background-color: #0868ce;
+    padding: 0.625rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    color: #ffffff;
+    transition: background-color 150ms ease, box-shadow 150ms ease;
+    cursor: pointer;
+  }
+  .btn-primary:hover {
+    background-color: #0659b3;
+  }
+  .btn-primary:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .btn-outline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.625rem;
+    border: 1px solid #cbd5e1;
+    background-color: #ffffff;
+    padding: 0.625rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    color: #334155;
+    transition: background-color 150ms ease, border-color 150ms ease;
+    cursor: pointer;
+  }
+  .btn-outline:hover {
+    background-color: #f8fafc;
+    border-color: #94a3b8;
+  }
+  .btn-outline:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .btn-soft {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.625rem;
+    border: 1px solid #dbeafe;
+    background-color: #eff6ff;
+    padding: 0.625rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    color: #0868ce;
+    transition: background-color 150ms ease;
+    cursor: pointer;
+  }
+  .btn-soft:hover {
+    background-color: #dbeafe;
+  }
+  .btn-soft:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .input {
+    width: 100%;
+    border-radius: 0.625rem;
+    border: 1px solid #cbd5e1;
+    background-color: #ffffff;
+    padding: 0.625rem 0.875rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: #1e293b;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+  .input::placeholder {
+    color: #94a3b8;
+  }
+  .input:focus {
+    border-color: #0868ce;
+    box-shadow: 0 0 0 3px rgba(8, 104, 206, 0.12);
+  }
+  .input:disabled,
+  .input-readonly {
+    background-color: #f8fafc;
+    color: #475569;
+  }
+
+  .label {
+    display: block;
+    margin-bottom: 0.4rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: #334155;
+  }
+
+  .tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+  .tbl thead th {
+    background-color: #fafafa;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #475569;
+    white-space: nowrap;
+  }
+  .tbl tbody td {
+    border-bottom: 1px solid #f1f5f9;
+    padding: 0.85rem 1rem;
+    color: #334155;
+    vertical-align: middle;
+  }
+  .tbl tbody tr:hover {
+    background-color: #f8fbff;
+  }
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 11px;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-table-wrap {
+    overflow: visible !important;
+  }
+
+  .card {
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+    break-inside: auto;
+  }
+
+  .tbl thead th {
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+    border-bottom: 1px solid #94a3b8 !important;
+    padding: 6px 8px !important;
+    font-size: 10px !important;
+  }
+
+  .tbl tbody td {
+    color: #0f172a !important;
+    padding: 5px 8px !important;
+    font-size: 10px !important;
+  }
+
+  .tbl tbody tr {
+    break-inside: avoid;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
