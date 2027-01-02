@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 type Notifikasi = {
   id: number;
@@ -31,7 +31,7 @@ export function NotifikasiClient() {
   const [notice, setNotice] = useState<string | null>(null);
   const [onlyUnread, setOnlyUnread] = useState(false);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -39,17 +39,20 @@ export function NotifikasiClient() {
       if (onlyUnread) params.set("unread", "true");
       const res = await fetch(`/api/notifikasi?${params.toString()}`, { cache: "no-store" });
       const json = await readJson<{ data?: Notifikasi[] } & ApiError>(res);
-      if (!res.ok) throw new Error(json.message || "Gagal memuat notifikasi.");
+      if (!res.ok) throw new Error(json.message || "Gagal mengambil notifikasi.");
       setItems(json.data ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal memuat notifikasi.");
+      setError(e instanceof Error ? e.message : "Gagal mengambil notifikasi.");
       setItems([]);
     } finally {
       setLoading(false);
     }
-  }
+  }, [onlyUnread]);
 
-  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [onlyUnread]);
+  useEffect(() => {
+    const timer = setTimeout(() => { void load(); }, 0);
+    return () => clearTimeout(timer);
+  }, [load]);
 
   async function markRead(id: number) {
     setError(null);
@@ -78,11 +81,11 @@ export function NotifikasiClient() {
               Hanya belum dibaca
             </label>
           </div>
-          <button type="button" onClick={() => void load()} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-100">Muat ulang</button>
+          <button type="button" onClick={() => void load()} className="btn-outline text-xs">Terapkan Filter</button>
         </div>
 
         {loading ? (
-          <p className="text-sm text-slate-500">Memuat notifikasi...</p>
+          <p className="text-sm text-slate-500">Sedang diproses...</p>
         ) : items.length === 0 ? (
           <p className="text-sm text-slate-500">Tidak ada notifikasi.</p>
         ) : (

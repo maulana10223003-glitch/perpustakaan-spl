@@ -1,289 +1,468 @@
-"use client";
+'use client';
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { readJson } from '@/lib/format';
+import type { BukuDto } from '@/types/domain';
+import { AlertBox, Badge, PageHeader } from '@/components/ui';
+import { Pagination } from '@/components/pagination';
+import { CariIcon, PlusIcon } from '@/components/icons';
 
-type Pengarang = { id: number; nama: string };
-type Buku = {
-  id: number;
-  isbn: string;
-  judul: string;
-  penerbit: string | null;
-  tahun: number | null;
-  jumlahEksemplar?: number;
-  jumlahTersedia?: number;
-  pengarang: Pengarang[];
-};
+const PAGE_SIZE = 5;
 
-type ApiError = { error?: string; message?: string };
+export function KatalogClient({
+  initialData,
+  canManage,
+  initialQuery,
+}: {
+  initialData: BukuDto[];
+  canManage: boolean;
+  initialQuery: string;
+}) {
+  const router = useRouter();
+  const [rows, setRows] = useState<BukuDto[]>(initialData);
+  const [isbn, setIsbn] = useState('');
+  const [judul, setJudul] = useState('');
+  const [pengarang, setPengarang] = useState('');
+  const [penerbit, setPenerbit] = useState('');
+  const [tahun, setTahun] = useState('');
+  const [jumlahAwal, setJumlahAwal] = useState('1');
+  const [lokasiRak, setLokasiRak] = useState('');
 
-type FormState = {
-  isbn: string;
-  judul: string;
-  penerbit: string;
-  tahun: string;
-  pengarang: string; // comma-separated
-};
+  const [qDraft, setQDraft] = useState(initialQuery);
+  const [appliedQ, setAppliedQ] = useState(initialQuery);
+  const [availFilter, setAvailFilter] = useState('');
 
-const emptyForm: FormState = { isbn: "", judul: "", penerbit: "", tahun: "", pengarang: "" };
+  const [page, setPage] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [msg, setMsg] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
-async function readJson<T>(res: Response): Promise<T> {
-  const text = await res.text();
-  if (!text) return {} as T;
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return { message: text } as T;
+  const [prevInitial, setPrevInitial] = useState(initialData);
+  if (prevInitial !== initialData) {
+    setPrevInitial(initialData);
+    setRows(initialData);
   }
-}
 
-function pengarangLabel(list: Pengarang[]) {
-  if (!list || list.length === 0) return "-";
-  return list.map((p) => p.nama).join(", ");
-}
-
-export function KatalogClient({ canManage }: { canManage: boolean }) {
-  const [items, setItems] = useState<Buku[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const [q, setQ] = useState("");
-
-  const [mode, setMode] = useState<"create" | "edit">("create");
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [form, setForm] = useState<FormState>(emptyForm);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  async function load(query?: string) {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      const qq = (query ?? q).trim();
-      if (qq) params.set("q", qq);
-      const res = await fetch(`/api/buku?${params.toString()}`, { cache: "no-store" });
-      const json = await readJson<{ data?: Buku[] } & ApiError>(res);
-      if (!res.ok) throw new Error(json.message || "Gagal memuat katalog buku.");
-      setItems(json.data ?? []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal memuat katalog buku.");
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const fetchBuku = useCallback(
+    async (q: string) => {
+      setSearchBusy(true);
+      setMsg(null);
+      try {
+        const params = new URLSearchParams({ page: '1', pageSize: '100' });
+        if (q.trim()) params.set('q', q.trim());
+        const res = await fetch(`/api/buku?${params.toString()}`);
+        const json = await readJson<{ data?: BukuDto[]; message?: string }>(res);
+        if (!res.ok || !json.data) {
+          setMsg({ type: 'error', text: json.message ?? 'Gagal mengambil data katalog buku.' });
+          return;
+        }
+        setRows(json.data.map((b) => ({ ...b, jumlahTersedia: b.jumlahTersedia ?? 0 })));
+        setAppliedQ(q.trim());
+        setPage(1);
+      } catch {
+        setMsg({ type: 'error', text: 'Gagal menghubungi server katalog.' });
+      } finally {
+        setSearchBusy(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!initialQuery.trim()) return;
+    const timer = setTimeout(() => {
+      void fetchBuku(initialQuery);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [initialQuery, fetchBuku]);
 
   function resetForm() {
-    setMode("create");
-    setEditingId(null);
-    setForm(emptyForm);
-    setFormError(null);
+    setIsbn('');
+    setJudul('');
+    setPengarang('');
+    setPenerbit('');
+    setTahun('');
+    setJumlahAwal('1');
+    setLokasiRak('');
   }
 
-  function startEdit(item: Buku) {
-    setMode("edit");
-    setEditingId(item.id);
-    setForm({
-      isbn: item.isbn,
-      judul: item.judul,
-      penerbit: item.penerbit ?? "",
-      tahun: item.tahun ? String(item.tahun) : "",
-      pengarang: (item.pengarang ?? []).map((p) => p.nama).join(", "),
-    });
-    setFormError(null);
-    setNotice(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  async function submitForm(e: React.FormEvent<HTMLFormElement>) {
+  async function onCreate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setFormError(null);
-    setNotice(null);
+    setBusy(true);
+    setMsg(null);
 
-    const tahunNum = form.tahun.trim() ? Number(form.tahun) : undefined;
-    if (tahunNum !== undefined && (!Number.isInteger(tahunNum) || tahunNum < 0 || tahunNum > 3000)) {
-      setFormError("Tahun tidak valid.");
-      return;
-    }
-
-    const payload: Record<string, unknown> = {
-      isbn: form.isbn.trim(),
-      judul: form.judul.trim(),
-      penerbit: form.penerbit.trim() ? form.penerbit.trim() : null,
-      tahun: tahunNum ?? null,
-      pengarang: form.pengarang
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-    };
-
-    setSubmitting(true);
     try {
-      const isEdit = mode === "edit" && editingId !== null;
-      const res = await fetch(isEdit ? `/api/buku/${editingId}` : "/api/buku", {
-        method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
+      const payload: Record<string, unknown> = {
+        isbn: isbn.trim(),
+        judul: judul.trim(),
+        pengarang: pengarang
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      };
+      if (penerbit.trim()) payload.penerbit = penerbit.trim();
+      if (tahun.trim()) payload.tahun = Number(tahun);
+
+      const res = await fetch('/api/buku', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const json = await readJson<ApiError & { data?: Buku }>(res);
-      if (!res.ok) throw new Error(json.message || "Gagal menyimpan data buku.");
-      setNotice(isEdit ? "Data buku berhasil diperbarui." : "Buku baru berhasil ditambahkan.");
+      const json = await readJson<{
+        data?: Omit<BukuDto, 'jumlahTersedia'> & { jumlahTersedia?: number };
+        message?: string;
+      }>(res);
+
+      if (!res.ok || !json.data) {
+        setMsg({ type: 'error', text: json.message ?? 'Gagal menambahkan buku baru.' });
+        return;
+      }
+
+      const bukuId = json.data.id;
+      const targetCount = Math.max(0, Math.min(100, Number(jumlahAwal) || 0));
+      let createdCount = 0;
+      let availableCount = 0;
+      let eksemplarWarning = false;
+
+      for (let i = 0; i < targetCount; i += 1) {
+        const eksRes = await fetch('/api/eksemplar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bukuId,
+            ...(lokasiRak.trim() ? { lokasiRak: lokasiRak.trim() } : {}),
+          }),
+        });
+        if (eksRes.ok) {
+          createdCount += 1;
+          const eksJson = await readJson<{ data?: { status?: string } }>(eksRes);
+          if (eksJson.data?.status === 'TERSEDIA' || !eksJson.data?.status) availableCount += 1;
+        } else {
+          eksemplarWarning = true;
+        }
+      }
+
+      const newRow: BukuDto = {
+        ...json.data,
+        jumlahEksemplar: createdCount,
+        jumlahTersedia: availableCount,
+      };
+
+      setRows((prev) =>
+        [...prev.filter((r) => r.id !== newRow.id), newRow].sort((a, b) =>
+          a.judul.localeCompare(b.judul),
+        ),
+      );
       resetForm();
-      await load();
-    } catch (e) {
-      setFormError(e instanceof Error ? e.message : "Gagal menyimpan data buku.");
+
+      if (eksemplarWarning) {
+        setMsg({
+          type: 'info',
+          text: `Buku "${newRow.judul}" tersimpan, namun sebagian eksemplar gagal ditambahkan (${createdCount} berhasil).`,
+        });
+      } else {
+        setMsg({
+          type: 'success',
+          text: `Buku "${newRow.judul}" berhasil ditambahkan dengan ${createdCount} eksemplar.`,
+        });
+      }
+      router.refresh();
+    } catch {
+      setMsg({ type: 'error', text: 'Terjadi kesalahan saat menambahkan buku.' });
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   }
+
+  function resetFilter() {
+    setQDraft('');
+    setAppliedQ('');
+    setAvailFilter('');
+    setRows(initialData);
+    setPage(1);
+    setMsg(null);
+    router.refresh();
+  }
+
+  const filtered = useMemo(() => {
+    const q = appliedQ.toLowerCase();
+    return rows.filter((b) => {
+      if (availFilter === 'TERSEDIA' && b.jumlahTersedia === 0) return false;
+      if (availFilter === 'HABIS' && b.jumlahTersedia > 0) return false;
+      if (!q) return true;
+      return (
+        b.judul.toLowerCase().includes(q) ||
+        b.isbn.toLowerCase().includes(q) ||
+        (b.penerbit ? b.penerbit.toLowerCase().includes(q) : false) ||
+        b.pengarang.some((p) => p.nama.toLowerCase().includes(q))
+      );
+    });
+  }, [rows, appliedQ, availFilter]);
+
+  const safePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
+  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <div className="space-y-6">
+      <PageHeader
+        title="Katalog Buku & Eksemplar"
+        breadcrumb="Katalog Buku & Eksemplar"
+        subtitle={
+          canManage
+            ? 'Kelola data buku, pengarang, dan eksemplar fisik perpustakaan.'
+            : 'Cari dan lihat ketersediaan buku perpustakaan.'
+        }
+      />
+
+      {msg ? (
+        <div className="no-print">
+          <AlertBox
+            variant={msg.type === 'success' ? 'success' : msg.type === 'error' ? 'error' : 'info'}
+          >
+            {msg.text}
+          </AlertBox>
+        </div>
+      ) : null}
+
       {canManage ? (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900">
-                {mode === "edit" ? `Ubah Buku #${editingId}` : "Tambah Buku"}
-              </h2>
-              <p className="text-sm text-slate-600">
-                {mode === "edit"
-                  ? "Perbarui metadata buku (FR-KTG-01)."
-                  : "Tambahkan judul buku baru ke katalog (FR-KTG-01)."}
-              </p>
-            </div>
-            {mode === "edit" ? (
-              <button type="button" onClick={resetForm} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-100">
-                Batal edit
-              </button>
-            ) : null}
+        <section className="card no-print p-6">
+          <div className="mb-5 border-b border-slate-100 pb-4">
+            <h2 className="text-base font-bold text-slate-900">Tambah Buku Baru</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Input metadata buku beserta jumlah eksemplar fisik awal ke dalam katalog
+            </p>
           </div>
 
-          {formError ? (
-            <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {formError}
+          <form onSubmit={onCreate} className="space-y-5">
+            <div className="grid gap-5 md:grid-cols-3">
+              <div>
+                <label htmlFor="bku-isbn" className="label">
+                  ISBN
+                </label>
+                <input
+                  id="bku-isbn"
+                  type="text"
+                  required
+                  value={isbn}
+                  onChange={(e) => setIsbn(e.target.value)}
+                  className="input"
+                  placeholder="Contoh: 978-602-1234-56-7"
+                />
+              </div>
+              <div>
+                <label htmlFor="bku-judul" className="label">
+                  Judul Buku
+                </label>
+                <input
+                  id="bku-judul"
+                  type="text"
+                  required
+                  value={judul}
+                  onChange={(e) => setJudul(e.target.value)}
+                  className="input"
+                  placeholder="Masukkan judul lengkap buku"
+                />
+              </div>
+              <div>
+                <label htmlFor="bku-pengarang" className="label">
+                  Pengarang <span className="font-normal text-slate-400">(pisah koma)</span>
+                </label>
+                <input
+                  id="bku-pengarang"
+                  type="text"
+                  value={pengarang}
+                  onChange={(e) => setPengarang(e.target.value)}
+                  className="input"
+                  placeholder="Nama lengkap penulis"
+                />
+              </div>
+              <div>
+                <label htmlFor="bku-penerbit" className="label">
+                  Penerbit
+                </label>
+                <input
+                  id="bku-penerbit"
+                  type="text"
+                  value={penerbit}
+                  onChange={(e) => setPenerbit(e.target.value)}
+                  className="input"
+                  placeholder="Penerbit buku"
+                />
+              </div>
+              <div>
+                <label htmlFor="bku-tahun" className="label">
+                  Tahun Terbit
+                </label>
+                <input
+                  id="bku-tahun"
+                  type="number"
+                  min={0}
+                  max={3000}
+                  value={tahun}
+                  onChange={(e) => setTahun(e.target.value)}
+                  className="input"
+                  placeholder="Contoh: 2023"
+                />
+              </div>
+              <div>
+                <label htmlFor="bku-jumlah" className="label">
+                  Jumlah Eksemplar Awal
+                </label>
+                <input
+                  id="bku-jumlah"
+                  type="number"
+                  min={0}
+                  max={100}
+                  required
+                  value={jumlahAwal}
+                  onChange={(e) => setJumlahAwal(e.target.value)}
+                  placeholder="Contoh: 12"
+                  className="input"
+                />
+              </div>
             </div>
-          ) : null}
 
-          <form className="grid gap-4 md:grid-cols-2" onSubmit={submitForm}>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="judul">Judul *</label>
-              <input id="judul" required value={form.judul} onChange={(e) => setForm({ ...form, judul: e.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500" />
-            </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="isbn">ISBN *</label>
-              <input id="isbn" required value={form.isbn} onChange={(e) => setForm({ ...form, isbn: e.target.value })}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500" />
-            </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="pengarang">Pengarang</label>
-              <input id="pengarang" value={form.pengarang} onChange={(e) => setForm({ ...form, pengarang: e.target.value })}
-                placeholder="Pisahkan dengan koma"
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500" />
-              <p className="mt-1 text-xs text-slate-500">Contoh: Nama Satu, Nama Dua</p>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="penerbit">Penerbit</label>
-                <input id="penerbit" value={form.penerbit} onChange={(e) => setForm({ ...form, penerbit: e.target.value })}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500" />
+            <div className="flex flex-wrap items-end gap-4 border-t border-slate-100 pt-4">
+              <div className="w-full sm:w-64">
+                <label htmlFor="bku-rak" className="label">
+                  Lokasi Rak <span className="font-normal text-slate-400">(opsional)</span>
+                </label>
+                <input
+                  id="bku-rak"
+                  type="text"
+                  value={lokasiRak}
+                  onChange={(e) => setLokasiRak(e.target.value)}
+                  className="input"
+                  placeholder="Rak A-01"
+                />
               </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="tahun">Tahun</label>
-                <input id="tahun" inputMode="numeric" value={form.tahun} onChange={(e) => setForm({ ...form, tahun: e.target.value })}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500" />
-              </div>
-            </div>
-            <div className="md:col-span-2 flex items-center gap-3">
-              <button type="submit" disabled={submitting}
-                className="rounded-md bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-60">
-                {submitting ? "Menyimpan..." : mode === "edit" ? "Simpan Perubahan" : "Tambah Buku"}
+              <button type="submit" disabled={busy} className="btn-primary">
+                <PlusIcon className="h-4 w-4" />
+                {busy ? 'Sedang diproses...' : 'Tambah Buku'}
               </button>
-              {mode === "edit" ? (
-                <button type="button" onClick={resetForm} className="rounded-md border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100">Batal</button>
-              ) : null}
             </div>
           </form>
         </section>
       ) : null}
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">Daftar Buku</h2>
-            <p className="text-sm text-slate-600">Cari berdasarkan judul, ISBN, penerbit, atau pengarang (FR-KTG-03).</p>
-          </div>
-          <button type="button" onClick={() => void load()} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-100">
-            Muat ulang
-          </button>
+      <section className="card overflow-hidden">
+        <div className="border-b border-slate-100 px-6 py-4">
+          <h2 className="text-base font-bold text-slate-900">Daftar Buku &amp; Eksemplar</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Ketersediaan eksemplar fisik ditampilkan dalam format Tersedia / Total
+          </p>
         </div>
 
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row">
-          <div className="flex-1">
-            <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="q">Pencarian</label>
-            <input id="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Judul, ISBN, penerbit, atau pengarang"
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void load(); } }}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500" />
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void fetchBuku(qDraft);
+          }}
+          className="no-print grid items-end gap-4 border-b border-slate-100 px-6 py-4 md:grid-cols-12"
+        >
+          <div className="md:col-span-6">
+            <label htmlFor="ktg-q" className="label">
+              Pencarian
+            </label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                <CariIcon className="h-4 w-4" />
+              </span>
+              <input
+                id="ktg-q"
+                type="search"
+                value={qDraft}
+                onChange={(e) => setQDraft(e.target.value)}
+                className="input pl-10"
+                placeholder="Cari judul, pengarang, ISBN atau subjek..."
+              />
+            </div>
           </div>
-          <div className="flex items-end">
-            <button type="button" onClick={() => void load()}
-              className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">
-              Cari
+          <div className="md:col-span-3">
+            <label htmlFor="ktg-avail" className="label">
+              Ketersediaan
+            </label>
+            <select
+              id="ktg-avail"
+              value={availFilter}
+              onChange={(e) => {
+                setAvailFilter(e.target.value);
+                setPage(1);
+              }}
+              className="input"
+            >
+              <option value="">Semua Ketersediaan</option>
+              <option value="TERSEDIA">Tersedia</option>
+              <option value="HABIS">Sedang Dipinjam Semua</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2 md:col-span-3">
+            <button type="submit" disabled={searchBusy} className="btn-primary flex-1 px-3">
+              <CariIcon className="h-4 w-4" />
+              {searchBusy ? 'Mencari...' : 'Cari'}
+            </button>
+            <button type="button" onClick={resetFilter} className="btn-outline px-3">
+              Reset Filter
             </button>
           </div>
-        </div>
-
-        {notice ? <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div> : null}
-        {error ? <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div> : null}
+        </form>
 
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-left text-slate-600">
+          <table className="tbl">
+            <thead>
               <tr>
-                <th className="px-3 py-2 font-medium">Judul</th>
-                <th className="px-3 py-2 font-medium">ISBN</th>
-                <th className="px-3 py-2 font-medium">Pengarang</th>
-                <th className="px-3 py-2 font-medium">Tahun</th>
-                <th className="px-3 py-2 font-medium">Eksemplar</th>
-                <th className="px-3 py-2 font-medium">Tersedia</th>
-                <th className="px-3 py-2 font-medium">Aksi</th>
+                <th>ISBN</th>
+                <th>Judul Buku</th>
+                <th>Pengarang</th>
+                <th>Penerbit</th>
+                <th>Tahun</th>
+                <th>Eksemplar (Tersedia / Total)</th>
+                <th>Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr><td className="px-3 py-4 text-slate-500" colSpan={7}>Memuat katalog...</td></tr>
-              ) : items.length === 0 ? (
-                <tr><td className="px-3 py-4 text-slate-500" colSpan={7}>Tidak ada data buku.</td></tr>
+            <tbody>
+              {pageItems.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
+                    Tidak ada buku yang cocok dengan pencarian atau filter.
+                  </td>
+                </tr>
               ) : (
-                items.map((item) => (
-                  <tr key={item.id} className="align-top">
-                    <td className="px-3 py-3">
-                      <div className="font-medium text-slate-900">{item.judul}</div>
-                      <div className="text-xs text-slate-500">{item.penerbit ?? "-"}</div>
+                pageItems.map((b) => (
+                  <tr key={b.id}>
+                    <td className="whitespace-nowrap font-mono text-xs text-slate-600">{b.isbn}</td>
+                    <td className="max-w-[260px] font-semibold text-slate-800">
+                      <Link href={`/katalog/${b.id}`} className="hover:text-[#0868CE] hover:underline">
+                        {b.judul}
+                      </Link>
                     </td>
-                    <td className="px-3 py-3">{item.isbn}</td>
-                    <td className="px-3 py-3">{pengarangLabel(item.pengarang)}</td>
-                    <td className="px-3 py-3">{item.tahun ?? "-"}</td>
-                    <td className="px-3 py-3">{item.jumlahEksemplar ?? 0}</td>
-                    <td className="px-3 py-3">{item.jumlahTersedia ?? 0}</td>
-                    <td className="px-3 py-3">
-                      <div className="flex flex-wrap gap-2">
-                        <Link href={`/katalog/${item.id}`} className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100">
+                    <td className="max-w-[180px] text-xs text-slate-600">
+                      {b.pengarang.length > 0 ? b.pengarang.map((p) => p.nama).join(', ') : '-'}
+                    </td>
+                    <td className="text-xs text-slate-600">{b.penerbit ?? '-'}</td>
+                    <td className="text-xs text-slate-600">{b.tahun ?? '-'}</td>
+                    <td>
+                      <div className="flex items-center gap-2 whitespace-nowrap">
+                        <span className="font-semibold text-slate-800">
+                          {b.jumlahTersedia}/{b.jumlahEksemplar}
+                        </span>
+                        {b.jumlahTersedia > 0 ? (
+                          <Badge status="TERSEDIA" />
+                        ) : (
+                          <Badge status="DIPINJAM" label="Dipinjam" />
+                        )}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/katalog/${b.id}`}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                        >
                           Detail
                         </Link>
-                        {canManage ? (
-                          <button type="button" onClick={() => startEdit(item)} className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100">
-                            Ubah
-                          </button>
-                        ) : null}
                       </div>
                     </td>
                   </tr>
@@ -292,6 +471,14 @@ export function KatalogClient({ canManage }: { canManage: boolean }) {
             </tbody>
           </table>
         </div>
+
+        <Pagination
+          page={safePage}
+          total={filtered.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPage}
+          itemLabel="judul buku"
+        />
       </section>
     </div>
   );

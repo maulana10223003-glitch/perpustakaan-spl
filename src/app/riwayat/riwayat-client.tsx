@@ -1,166 +1,262 @@
-"use client";
+'use client';
 
-import { useEffect, useState } from "react";
+import { useCallback, useMemo, useState } from 'react';
+import { fmtDate, readJson, rupiah, statusLabel } from '@/lib/format';
+import { flattenRiwayatPeminjaman, loanGroup, type RiwayatPeminjamanApi } from '@/lib/loan-rows';
+import type { ItemRowDto } from '@/types/domain';
+import { AlertBox, Badge, PageHeader } from '@/components/ui';
+import { Pagination } from '@/components/pagination';
 
-type Role = "PUSTAKAWAN" | "MAHASISWA" | "DOSEN";
-type Riwayat = {
-  id: number;
-  tanggalPinjam: string;
-  anggota?: { id: number; nama: string; kategori: string };
-  itemPeminjaman: Array<{
-    id: number;
-    status: string;
-    jatuhTempo: string;
-    eksemplar?: { id: string; buku?: { id: number; judul: string; isbn: string } };
-    pengembalian?: { id: number; tanggalKembali: string; keterlambatanHari: number } | null;
-    denda?: { id: number; nominal: number; status: string; jenis: string } | null;
-    perpanjangan?: Array<{ id: number; jatuhTempoBaru: string; tanggalPerpanjangan: string }>;
-  }>;
-};
-type ApiError = { error?: string; message?: string };
+const PAGE_SIZE = 5;
 
-async function readJson<T>(res: Response): Promise<T> {
-  const text = await res.text();
-  if (!text) return {} as T;
-  try { return JSON.parse(text) as T; } catch { return { message: text } as T; }
-}
+export function RiwayatClient({
+  initialRows,
+  isPustakawan,
+}: {
+  initialRows: ItemRowDto[];
+  isPustakawan: boolean;
+}) {
+  const [rows, setRows] = useState<ItemRowDto[]>(initialRows);
+  const [qDraft, setQDraft] = useState('');
+  const [statusDraft, setStatusDraft] = useState('');
+  const [applied, setApplied] = useState({ q: '', status: '' });
+  const [page, setPage] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
 
-function fmtDate(value: string) {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(d);
-}
+  const applyFilter = useCallback(
+    async (q: string, status: string) => {
+      setBusy(true);
+      setMsg(null);
+      try {
+        const res = await fetch('/api/riwayat?page=1&pageSize=100');
+        const json = await readJson<{ data?: RiwayatPeminjamanApi[]; message?: string }>(res);
+        if (!res.ok || !json.data) {
+          setMsg(json.message ?? 'Gagal mengambil data riwayat peminjaman.');
+          setApplied({ q, status });
+          setPage(1);
+          return;
+        }
 
-function rupiah(value: number) {
-  return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
-}
+        const identitasMap = new Map<number, string>();
+        for (const r of rows) identitasMap.set(r.anggotaId, r.identitas);
+        for (const r of initialRows) identitasMap.set(r.anggotaId, r.identitas);
 
-function statusBadge(status: string) {
-  const map: Record<string, string> = {
-    DIPINJAM: "bg-amber-100 text-amber-800",
-    DIPERPANJANG: "bg-sky-100 text-sky-800",
-    DIKEMBALIKAN: "bg-emerald-100 text-emerald-800",
-    KEMBALI: "bg-emerald-100 text-emerald-800",
-    TERLAMBAT: "bg-red-100 text-red-800",
-  };
-  return map[status] ?? "bg-slate-100 text-slate-700";
-}
+        if (isPustakawan) {
+          try {
+            const agRes = await fetch('/api/anggota?page=1&pageSize=100');
+            const agJson = await readJson<{
+              data?: { id: number; identitas: string | null }[];
+            }>(agRes);
+            if (agRes.ok && agJson.data) {
+              for (const a of agJson.data) {
+                if (a.identitas) identitasMap.set(a.id, a.identitas);
+              }
+            }
+          } catch {
+            // Gunakan identitas dari data awal bila endpoint anggota tidak dapat dihubungi.
+          }
+        }
 
-export function RiwayatClient({ role }: { role: Role }) {
-  const [items, setItems] = useState<Riwayat[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+        setRows(flattenRiwayatPeminjaman(json.data, identitasMap));
+        setApplied({ q, status });
+        setPage(1);
+      } catch {
+        setMsg('Terjadi kesalahan jaringan saat mengambil riwayat.');
+        setApplied({ q, status });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [initialRows, isPustakawan, rows],
+  );
 
-  async function load() {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/riwayat?pageSize=100", { cache: "no-store" });
-      const json = await readJson<{ data?: Riwayat[] } & ApiError>(res);
-      if (!res.ok) throw new Error(json.message || "Gagal memuat riwayat peminjaman.");
-      setItems(json.data ?? []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Gagal memuat riwayat peminjaman.");
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
+  const [prevInitial, setPrevInitial] = useState(initialRows);
+  if (prevInitial !== initialRows) {
+    setPrevInitial(initialRows);
+    setRows(initialRows);
   }
 
-  useEffect(() => { void load(); }, []);
+  const filtered = useMemo(() => {
+    const needle = applied.q.trim().toLowerCase();
+    return rows.filter((r) => {
+      const group = loanGroup(r);
+      if (applied.status === 'Selesai' && group !== 'Selesai') return false;
+      if (applied.status === 'Aktif' && group !== 'Aktif') return false;
+      if (applied.status === 'Terlambat' && group !== 'Terlambat') return false;
+      if (!needle) return true;
+      return (
+        r.namaAnggota.toLowerCase().includes(needle) ||
+        r.judulBuku.toLowerCase().includes(needle) ||
+        r.identitas.toLowerCase().includes(needle) ||
+        r.kodeEksemplar.toLowerCase().includes(needle) ||
+        group.toLowerCase().includes(needle) ||
+        statusLabel(r.status).toLowerCase().includes(needle)
+      );
+    });
+  }, [rows, applied]);
+
+  const safePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
+  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <div className="space-y-6">
-      {error ? <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div> : null}
+      <PageHeader
+        title="Riwayat Peminjaman"
+        breadcrumb="Riwayat Peminjaman"
+        subtitle={
+          isPustakawan
+            ? 'Menampilkan rekapan seluruh aktivitas peminjaman buku perpustakaan.'
+            : 'Menampilkan rekapan seluruh aktivitas peminjaman buku Anda.'
+        }
+      />
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">Daftar Riwayat</h2>
-            <p className="text-sm text-slate-600">Termasuk status item, tanggal jatuh tempo, pengembalian, dan denda terkait.</p>
-          </div>
-          <button type="button" onClick={() => void load()} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-100">Muat ulang</button>
+      {msg ? (
+        <div className="no-print">
+          <AlertBox variant="error">{msg}</AlertBox>
+        </div>
+      ) : null}
+
+      <section className="card overflow-hidden">
+        <div className="border-b border-slate-100 px-6 py-4">
+          <h2 className="text-base font-bold text-slate-900">Daftar Riwayat Peminjaman</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {isPustakawan
+              ? 'Menampilkan rekapan seluruh aktivitas peminjaman buku perpustakaan.'
+              : 'Riwayat lengkap peminjaman buku milik Anda beserta denda dan tanggal kembali.'}
+          </p>
         </div>
 
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void applyFilter(qDraft, statusDraft);
+          }}
+          className="no-print grid items-end gap-4 border-b border-slate-100 px-6 py-4 md:grid-cols-12"
+        >
+          <div className="md:col-span-7">
+            <label htmlFor="rwt-q" className="label">
+              Pencarian
+            </label>
+            <input
+              id="rwt-q"
+              type="search"
+              value={qDraft}
+              onChange={(e) => setQDraft(e.target.value)}
+              className="input"
+              placeholder="Cari nama, judul buku, atau status..."
+            />
+          </div>
+          <div className="md:col-span-2">
+            <label htmlFor="rwt-status" className="label">
+              Status
+            </label>
+            <select
+              id="rwt-status"
+              value={statusDraft}
+              onChange={(e) => setStatusDraft(e.target.value)}
+              className="input"
+            >
+              <option value="">Semua Status</option>
+              <option value="Selesai">Selesai</option>
+              <option value="Aktif">Aktif</option>
+              <option value="Terlambat">Terlambat</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2 md:col-span-3">
+            <button type="submit" disabled={busy} className="btn-primary flex-1 px-3">
+              {busy ? 'Memproses...' : 'Terapkan Filter'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQDraft('');
+                setStatusDraft('');
+                setApplied({ q: '', status: '' });
+                setPage(1);
+              }}
+              className="btn-outline px-3"
+            >
+              Reset Filter
+            </button>
+          </div>
+        </form>
+
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-left text-slate-600">
+          <table className="tbl">
+            <thead>
               <tr>
-                <th className="px-3 py-2 font-medium">Peminjaman</th>
-                {role === "PUSTAKAWAN" ? <th className="px-3 py-2 font-medium">Anggota</th> : null}
-                <th className="px-3 py-2 font-medium">Buku / Eksemplar</th>
-                <th className="px-3 py-2 font-medium">Jatuh Tempo</th>
-                <th className="px-3 py-2 font-medium">Status</th>
-                <th className="px-3 py-2 font-medium">Pengembalian / Denda</th>
+                <th>Nama Anggota</th>
+                <th>Kategori</th>
+                <th>Identitas</th>
+                <th>Kode Eksemplar</th>
+                <th>Judul Buku</th>
+                <th>Tanggal Pinjam</th>
+                <th>Tanggal Kembali</th>
+                <th>Denda</th>
+                <th>Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr><td className="px-3 py-4 text-slate-500" colSpan={role === "PUSTAKAWAN" ? 6 : 5}>Memuat riwayat...</td></tr>
-              ) : items.length === 0 ? (
-                <tr><td className="px-3 py-4 text-slate-500" colSpan={role === "PUSTAKAWAN" ? 6 : 5}>Belum ada riwayat peminjaman.</td></tr>
+            <tbody>
+              {pageItems.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-10 text-center text-sm text-slate-500">
+                    Tidak ada riwayat peminjaman yang sesuai dengan filter.
+                  </td>
+                </tr>
               ) : (
-                items.flatMap((p) => {
-                  const rows = p.itemPeminjaman ?? [];
-                  if (rows.length === 0) {
-                    return [(
-                      <tr key={`p-${p.id}`}>
-                        <td className="px-3 py-3">#{p.id} <div className="text-xs text-slate-500">{fmtDate(p.tanggalPinjam)}</div></td>
-                        {role === "PUSTAKAWAN" ? <td className="px-3 py-3">{p.anggota?.nama ?? "-"}</td> : null}
-                        <td className="px-3 py-3 text-slate-500">-</td>
-                        <td className="px-3 py-3 text-slate-500">-</td>
-                        <td className="px-3 py-3 text-slate-500">-</td>
-                        <td className="px-3 py-3 text-slate-500">-</td>
-                      </tr>
-                    )];
-                  }
-                  return rows.map((it) => (
-                    <tr key={`i-${it.id}`} className="align-top">
-                      <td className="px-3 py-3">
-                        <div className="font-medium text-slate-900">#{p.id}</div>
-                        <div className="text-xs text-slate-500">{fmtDate(p.tanggalPinjam)}</div>
+                pageItems.map((r) => {
+                  const group = loanGroup(r);
+                  const badgeStatus =
+                    group === 'Selesai'
+                      ? 'KEMBALI'
+                      : group === 'Terlambat'
+                        ? 'TERLAMBAT'
+                        : r.status;
+                  const badgeLabel =
+                    group === 'Selesai'
+                      ? 'Selesai'
+                      : group === 'Terlambat'
+                        ? 'Terlambat'
+                        : statusLabel(r.status);
+                  return (
+                    <tr key={r.itemId}>
+                      <td className="font-semibold text-slate-800">{r.namaAnggota}</td>
+                      <td className="text-xs">{statusLabel(r.kategori)}</td>
+                      <td className="font-mono text-xs">{r.identitas}</td>
+                      <td className="font-mono text-xs font-semibold text-slate-700">{r.kodeEksemplar}</td>
+                      <td className="max-w-[220px] text-xs font-medium text-slate-700">
+                        <span className="line-clamp-2">{r.judulBuku}</span>
                       </td>
-                      {role === "PUSTAKAWAN" ? (
-                        <td className="px-3 py-3">
-                          <div>{p.anggota?.nama ?? "-"}</div>
-                          <div className="text-xs text-slate-500">{p.anggota?.kategori ?? ""}</div>
-                        </td>
-                      ) : null}
-                      <td className="px-3 py-3">
-                        <div className="font-medium text-slate-900">{it.eksemplar?.buku?.judul ?? "-"}</div>
-                        <div className="text-xs text-slate-500 font-mono">{it.eksemplar?.id ?? "-"}</div>
-                      </td>
-                      <td className="px-3 py-3">{fmtDate(it.jatuhTempo)}</td>
-                      <td className="px-3 py-3">
-                        <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusBadge(it.status)}`}>{it.status}</span>
-                        {(it.perpanjangan?.length ?? 0) > 0 ? (
-                          <div className="mt-1 text-xs text-slate-500">Perpanjangan: {it.perpanjangan?.length}x</div>
-                        ) : null}
-                      </td>
-                      <td className="px-3 py-3">
-                        {it.pengembalian ? (
-                          <div className="text-xs text-slate-700">
-                            Kembali: {fmtDate(it.pengembalian.tanggalKembali)}
-                            {it.pengembalian.keterlambatanHari > 0 ? ` (telat ${it.pengembalian.keterlambatanHari} hari)` : ""}
-                          </div>
+                      <td className="whitespace-nowrap text-xs">{fmtDate(r.tanggalPinjam)}</td>
+                      <td className="whitespace-nowrap text-xs">
+                        {r.tanggalKembali ? (
+                          fmtDate(r.tanggalKembali)
                         ) : (
-                          <div className="text-xs text-slate-500">Belum dikembalikan</div>
+                          <span className="text-slate-400">-</span>
                         )}
-                        {it.denda ? (
-                          <div className="mt-1 text-xs">
-                            <span className={`inline-flex rounded-full px-2 py-0.5 font-medium ${it.denda.status === "LUNAS" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>
-                              Denda {rupiah(it.denda.nominal)} ({it.denda.status})
-                            </span>
-                          </div>
-                        ) : null}
+                      </td>
+                      <td className="whitespace-nowrap text-xs font-semibold text-slate-700">
+                        {rupiah(r.dendaNominal)}
+                      </td>
+                      <td>
+                        <Badge status={badgeStatus} label={badgeLabel} />
                       </td>
                     </tr>
-                  ));
+                  );
                 })
               )}
             </tbody>
           </table>
         </div>
+
+        <Pagination
+          page={safePage}
+          total={filtered.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPage}
+          itemLabel="riwayat"
+        />
       </section>
     </div>
   );
